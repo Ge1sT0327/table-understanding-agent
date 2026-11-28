@@ -225,9 +225,10 @@ python scripts/build_dataset.py --n-per-level 150 --max-per-table 3
 # 2) 无 GPU 自检全链路（假模型，验证抽象层/判分/统计）
 python scripts/run_experiment.py --fake --limit 12
 
-# 3) 真实推理（切有卡模式）
+# 3) 真实推理（切有卡模式；默认 32K 上下文）
 python scripts/run_experiment.py \
-    --formats csv,markdown,html,html+card --out results/r1
+    --formats csv,markdown,html,html+card \
+    --max-model-len 32768 --out results/r1
 
 # vLLM 不可用时的兜底（同样产出一样的结果文件）
 python scripts/run_experiment.py --hf \
@@ -238,6 +239,18 @@ python scripts/run_experiment.py --hf \
 `metrics.json`（按格式、按格式×层级、McNemar 配对检验）。
 
 **配对设计**：同一 `item_id` 在每种格式下各跑一次，因此可直接做 McNemar。
+
+### 6.8 长度过滤与配对保护
+
+WTQ 最大表 754 行 × 25 列，HTML/结构卡片序列化后可能超过上下文。
+处理原则：
+
+* **题级过滤**：只要任一格式超限，整题从所有格式剔除——否则会出现
+  "CSV 有 450 题、html+card 只有 380 题"的不可比情况，配对检验失效；
+* **超限率写进结果**：`metrics.json` 的 `length_filter` 记录按层剔除数与
+  "因哪个格式超限"，明细落 `dropped_overlength.jsonl`；
+* **这是结论不是事故**：大表用 HTML 装不进上下文，本身就是"结构显式度的
+  token 成本"维度的实证。
 
 ### 6.4 编码约定
 

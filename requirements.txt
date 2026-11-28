@@ -1,25 +1,29 @@
 # ==============================================================
 # 表格理解智能体 — 实验核心依赖
-# 用法（AutoDL，全新 conda 环境内）：
-#   pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 #
-# ⚠️ 关键原则：
-#   1) 不要手动写 torch —— vLLM 的 pyproject 会把 torch 钉死到精确版本，
+# 安装（AutoDL，全新 conda 环境内）：
+#   pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+#   pip install -e .                      # 安装本仓库的 tabagent 包
+#
+# ⚠️ 三条原则（踩过坑，别改）：
+#   1) 不写 torch —— vLLM 的 pyproject 会把 torch 钉到精确版本，
 #      pip 装 vllm 时会自动带入匹配的 torch + CUDA runtime。
 #      手动先装 torch 再装 vllm，是版本冲突的第一来源。
-#   2) 不要手动写 transformers —— 同理，由 vllm 依赖带入。
-#   3) 所以本文件只列"上层业务依赖"，推理栈版本交给 vllm 决定。
+#   2) 不写 transformers —— 同理，由 vllm 依赖带入。
+#   3) CUDA 版本不用选 —— pip 的 torch wheel 自带 CUDA runtime，
+#      只需驱动足够新（nvidia-smi 右上角 >= 12.x）。
 # ==============================================================
 
-# —— 推理服务（会带入 torch / transformers / tokenizers / jinja2）——
-# 若需固定版本，请到 vLLM 官方 installation 页查与你的驱动匹配的那一档，
-# 例如 vllm==0.16.0（对应 torch 2.11）或 vllm==0.9.x（对应 torch 2.7/cu128）。
-vllm
+# —— 推理栈（唯一需要锁版本的"重"依赖）——
+# vllm 0.8.x 精确对应 torch 2.5.1 + cu124，与 RTX 4090 (sm_89) 匹配良好。
+# 若驱动较旧装不上，降到 0.7.x；若驱动很新想用新版，整体上调后再锁。
+# 换版本后务必重跑：python scripts/check_env.py
+vllm>=0.8.0,<0.9.0
 
 # —— 表格解析、结构重建与序列化 ——
 pandas>=2.0
 openpyxl>=3.1          # 读 TableEval 的 Excel 表
-lxml>=5.0              # 快，用于解析 WTQ 的 HTML 表格
+lxml>=5.0              # 快，解析 WTQ 的 HTML 表格
 beautifulsoup4>=4.12   # 容错解析，处理不规整 HTML
 html5lib>=1.1          # bs4 的严格解析器，脏 HTML 兜底
 

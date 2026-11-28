@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tabagent"
+version = "0.1.0"
+description = "表格理解智能体实验框架（本科毕业设计：基于 LLMs 的表格理解智能体设计与评测）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "Ge1sT0327" }]
+
+# 注意：torch 与 vllm 不写在这里。
+# vLLM 会把 torch 钉到精确版本，由 pip 安装 vllm 时自动带入，
+# 手动声明 torch 反而会造成版本冲突。见 README「技术选型」。
+dependencies = [
+    "pandas>=2.0",
+    "openpyxl>=3.1",
+    "lxml>=5.0",
+    "beautifulsoup4>=4.12",
+    "openai>=1.40",
+    "tqdm>=4.66",
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+dev = ["vllm>=0.8.0,<0.9.0"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest]
+testpaths = ["tests"]

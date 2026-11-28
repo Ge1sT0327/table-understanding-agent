@@ -38,6 +38,7 @@ nvidia-smi                                   # 看驱动与 CUDA Version
 conda create -n tabenv python=3.11 -y
 conda activate tabenv
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip install -e .                             # 安装 tabagent 包
 python scripts/check_env.py                  # 自检，必须全绿
 ```
 
@@ -108,31 +109,73 @@ vllm serve /root/autodl-tmp/models/Qwen2.5-7B-Instruct \
 
 ---
 
-## 六、目录结构
+## 六、代码结构与质量门禁
+
+### 6.1 架构：Grid 是唯一真相源
+
+```
+HTML 表格
+   │  tabagent.grid.parse_html_table
+   ▼
+Grid(cells, merged_regions, header_depth)   ← 唯一真相源，含校验
+   │  tabagent.serialize.render(fmt, grid)
+   ├── csv          fill-forward 展开 + 复合列名
+   ├── markdown     同展开规则，仅标记不同
+   ├── html         保留原生 rowspan/colspan
+   └── html+card    前置结构卡片(JSON) + 原生 HTML
+```
+
+**为什么必须这样设计**：四种格式若各写各的解析逻辑，格式对比就退化成
+"四份手写字符串的对比"，换一张表立刻失效，审稿人也无法复现。
+`Grid` 一次校验（越界 / 重叠 / anchor 一致性），四路渲染共用。
+
+### 6.2 目录
 
 ```
 code/
+  pyproject.toml            # 包定义（pip install -e . 后可直接 import tabagent）
   requirements.txt          # 业务依赖（torch/vllm 交给 vllm 决定）
-  requirements.lock.txt     # pip freeze 产出，换实例复原用
+  src/tabagent/
+    grid.py                 # Grid 模型 + HTML 解析 + L1/L2/L3 分层判定
+    serialize.py            # 四种格式 + 结构卡片（全部由 Grid 渲染）
+    normalize.py            # 答案解析与判分（EM / 数值容差 / 多值 / parse-fail）
+  tests/
+    test_grid.py            # 解析、合并、往返、分层、非法输入
+    test_contracts.py       # 序列化公平性契约 + 判分契约
   scripts/
-    setup_autodl.sh         # 一键搭建
-    check_env.py            # 环境自检 + 显存预算估算
-    smoke_test.py           # 第 0 号实验：全链路冒烟
-  data/
-    raw/                    # WTQ / HiTab / AIT-QA 原始数据
-    processed/              # 重建后的网格 + merged_regions（jsonl）
-  src/
-    parse/                  # 结构重建：HiTab JSON → 网格 → HTML
-    serialize/              # 四种序列化（同一网格 → 文本）
-    prompt/                 # 统一提示模板
-    infer/                  # 推理封装（offline / openai 双后端）
-    eval/                   # 归一化、指标、统计检验
-  tests/                    # 序列化与归一化的单元测试
-  results/                  # 每次实验一个目录（config 快照 + 原始输出 + 指标）
-  figures/
+    setup_autodl.sh         # 一键搭建（环境/依赖/模型/数据/自检）
+    check_env.py            # 环境自检 + 24GB 显存预算估算
+    smoke_test.py           # 第 0 号实验；--dry-run 无需 GPU
+  data/  results/  figures/ # 数据、结果、图（data/results 不入库）
 ```
 
----
+### 6.3 质量门禁（改代码后必须全绿）
+
+```bash
+python -m unittest discover -s tests -t tests      # 29 项契约测试
+python scripts/smoke_test.py --dry-run             # 数据链路，无需 GPU
+```
+
+两组测试是**实验有效性的前提**，不是锦上添花：
+
+| 测试组 | 守住什么 |
+|---|---|
+| `test_no_format_drops_cell_text` | 任何格式都不得丢失单元格文本，否则"格式对比"变成"信息量对比" |
+| `test_row_and_column_counts_agree` | CSV / Markdown / HTML 的行列数必须与 Grid 一致 |
+| `test_html_roundtrip_is_grid` | HTML 解析 → 渲染 → 再解析，必须回到同一 Grid |
+| `test_cost_ordering` | CSV < Markdown < HTML 的字符成本次序（结构显式度的代价） |
+| `test_card_fields` | 结构卡片的列数、合并区数、列类型推断正确 |
+| 判分契约 | 数值容差、括号负数、多值集合、空答案为 parse-fail 而非答错 |
+
+> 已修的两类真实缺陷：① lxml 的 `HTMLParser` 默认按 latin-1 解码，
+> 不显式声明 `encoding="utf-8"` 时中文全变乱码、往返解析失败；
+> ② 复合列名用 `|` 做分隔符会破坏 Markdown 表格结构，已改为 `_`。
+
+### 6.4 编码约定
+
+- 一切对表格的读写都走 `Grid`，禁止在实验脚本里手工拼表格字符串；
+- 判分只用 `tabagent.normalize.check()`，禁止各自实现；
+- 序列化器的改动必须先加测试再改实现。
 
 ## 七、下一步
 

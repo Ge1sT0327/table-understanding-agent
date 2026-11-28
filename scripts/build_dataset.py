@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """按结构复杂度分层抽样，构建预实验评测集 v1。
 
@@ -42,6 +42,16 @@ CANDIDATES = [
 QTYPE_COLS = {"id", "utterance", "context", "targetValue"}
 
 
+def short_key(path: str) -> str:
+    """把任意写法归一成 '200-csv/1.html' 形式，用于表与题目的对齐。
+
+    WTQ 元数据里的 context 形如 ``csv/200-csv/1.html``，而目录遍历得到的
+    路径可能带 ``./``、反斜杠或嵌套前缀。只取最后两段最稳。
+    """
+    parts = str(path).replace("\\", "/").strip().strip("/").split("/")
+    return "/".join(parts[-2:]) if len(parts) >= 2 else (parts[-1] if parts else "")
+
+
 def find_root(explicit: str | None) -> Path:
     if explicit:
         p = Path(explicit)
@@ -55,30 +65,53 @@ def find_root(explicit: str | None) -> Path:
 
 
 # ---------------------------------------------------------------- 表层级
+CACHE_VERSION = 2          # 缓存结构/键规则变更时 +1，旧缓存自动失效
+
+
 def build_level_cache(root: Path, cache: Path) -> dict[str, dict]:
     if cache.exists():
-        data = json.loads(cache.read_text(encoding="utf-8"))
-        print(f"复用层级缓存：{cache}（{len(data)} 张表）")
-        return data
+        try:
+            data = json.loads(cache.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
+        if (isinstance(data, dict) and data.get("__version") == CACHE_VERSION
+                and isinstance(data.get("tables"), dict)):
+            print(f"复用层级缓存：{cache}（{len(data['tables'])} 张表）")
+            return data["tables"]
+        print(f"缓存版本不符（或已损坏），重建：{cache}")
 
-    tables = sorted(root.rglob("csv/*-csv/*.html"))
+    cand = sorted(root.rglob("csv/*-csv/*.html"))
+    # 官方表同时有 .html/.tsv/.csv/.table；优先取有配对 TSV 的，
+    # 这样能自动排掉文档页等非表 HTML。若一个都没有（自造数据）则退回全量。
+    with_tsv = [p for p in cand if p.with_suffix(".tsv").exists()]
+    picked = with_tsv if with_tsv else cand
+    # 去重：数据目录里若有多份克隆，short_key 会把它们合并成一张表
+    uniq: dict[str, object] = {}
+    for p in picked:
+        uniq.setdefault(short_key(p.relative_to(root).as_posix()), p)
+    tables = sorted(uniq.values())
+    print(f"候选 HTML {len(cand)} 个，其中有配对 TSV {len(with_tsv)} 个，"
+          f"去重后 {len(tables)} 张表")
     print(f"首次运行，解析 {len(tables)} 张表并写缓存…")
     out: dict[str, dict] = {}
     for p in tables:
-        rel = p.relative_to(root).as_posix()   # 统一用 / ，与 WTQ 元数据一致
+        rel = short_key(p.relative_to(root).as_posix())
         try:
             g = parse_html_table(p.read_text(encoding="utf-8", errors="replace"))
         except Exception as e:                      # noqa: BLE001
             print(f"  [跳过] {rel}: {type(e).__name__}: {e}")
             continue
         out[rel] = {
+            "file": p.relative_to(root).as_posix(),
             "level": g.structure_level(),
             "rows": g.rows, "cols": g.cols,
             "header_depth": g.header_depth,
             "n_merged": len(g.merged),
         }
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
+    cache.write_text(
+        json.dumps({"__version": CACHE_VERSION, "tables": out},
+                   ensure_ascii=False, indent=0), encoding="utf-8")
     print(f"缓存已写入：{cache}")
     return out
 
@@ -98,7 +131,7 @@ def load_questions(root: Path) -> list[dict]:
             if not QTYPE_COLS <= set(rd.fieldnames):
                 continue
             for row in rd:
-                ctx = (row.get("context") or "").strip().replace("\\", "/")
+                ctx = short_key((row.get("context") or "").strip())
                 utt = (row.get("utterance") or "").strip()
                 gold = (row.get("targetValue") or "").strip()
                 if not ctx or not utt:
@@ -176,9 +209,28 @@ def main() -> None:
     print("\n表数分布：" + "，".join(f"{k}={cnt[k]}" for k in ("L1", "L2", "L3")))
 
     questions = load_questions(root)
+    # 去重：WTQ 的 data/ 里有多个划分文件会重复收录同一题
+    seen, uniq = set(), []
+    for q in questions:
+        k = (q["split"], q["qid"], q["table"], q["question"])
+        if k not in seen:
+            seen.add(k)
+            uniq.append(q)
+    if len(uniq) != len(questions):
+        print(f"题目去重：{len(questions)} → {len(uniq)}")
+    questions = uniq
     print(f"题目总数：{len(questions)}（来自 data/*.tsv）")
     if not questions:
         sys.exit("没有读到题目。检查 data/ 下是否有 *.tsv 且含 id/utterance/context/targetValue")
+
+    # join 自诊断：命不中时打印两边的样例，避免"静默 0 题"
+    matched = sum(1 for q in questions if q["table"] in levels)
+    if questions and matched == 0:
+        print("\n⚠ 题目与表 0 命中，样例对比：")
+        print("   context 样例 :", [q["table"] for q in questions[:3]])
+        print("   cache 键样例 :", list(levels)[:3])
+    elif questions:
+        print(f"题目-表 命中率：{matched / len(questions):.1%}")
 
     # 每层可选题量
     avail: dict[str, set] = defaultdict(set)

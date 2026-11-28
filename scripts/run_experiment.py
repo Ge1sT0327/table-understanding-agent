@@ -106,6 +106,7 @@ def build_jobs(bench: list[dict], root: Path, formats: list[str],
         bench = order
     grid_cache: dict[str, object] = {}
     jobs: list[dict] = []
+    skipped: list[tuple[str, str, str]] = []
     for it in bench:
         rel = it.get("file")
         if not rel:                       # 兼容旧版 bench（无 file 字段）
@@ -120,7 +121,7 @@ def build_jobs(bench: list[dict], root: Path, formats: list[str],
                 grid_cache[rel] = e
         g = grid_cache[rel]
         if isinstance(g, Exception):
-            print(f"  [跳过] {it['item_id']} 表解析失败：{g}")
+            skipped.append((it["item_id"], rel, f"{type(g).__name__}: {g}"))
             continue
         for fmt in formats:
             table_text = render(fmt, g)
@@ -130,6 +131,12 @@ def build_jobs(bench: list[dict], root: Path, formats: list[str],
                 "table_chars": len(table_text),
                 "prompt": PROMPT.format(table=table_text, question=it["question"]),
             })
+    if skipped:
+        print(f"\n⚠ 跳过 {len(skipped)} 条（涉及 {len({s[1] for s in skipped})} 张表）")
+        for iid, rel, err in skipped[:5]:
+            print(f"   {iid}  {rel}\n     {err[:160]}")
+        if len(skipped) > 5:
+            print(f"   … 其余 {len(skipped) - 5} 条同类问题")
     return jobs
 
 
@@ -284,6 +291,8 @@ def main() -> None:
     ap.add_argument("--levels", default="L1,L2,L3")
     ap.add_argument("--out", default="results/r1")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--strict", action="store_true",
+                    help="任何表解析失败即退出（用于排查环境问题）")
     ap.add_argument("--fake", action="store_true", help="假模型，无 GPU 自测")
     ap.add_argument("--serve", action="store_true")
     ap.add_argument("--model", default="/root/autodl-tmp/models/Qwen2.5-7B-Instruct")
@@ -300,6 +309,15 @@ def main() -> None:
     if bad:
         sys.exit(f"未知格式 {bad}，可选 {sorted(FORMATS)}")
 
+    # 依赖前置检查：解析器不可用时立刻给出可执行提示，而不是逐表 skip
+    try:
+        from lxml import etree  # noqa: F401
+    except Exception as e:                                  # noqa: BLE001
+        sys.exit(
+            f"环境缺少可用的 lxml.etree：{type(e).__name__}: {e}\n"
+            f"  当前解释器：{sys.executable}\n"
+            f"  修复：pip install --force-reinstall --no-cache-dir lxml")
+
     root = find_root(args.data_root)
     bench = load_bench(_ROOT / args.bench)
     print(f"评测集：{len(bench)} 题；格式：{formats}")
@@ -307,7 +325,9 @@ def main() -> None:
     jobs = build_jobs(bench, root, formats, args.limit)
     print(f"待推理：{len(jobs)} 条（题目 × 格式）")
     if not jobs:
-        sys.exit("没有可推理的 job")
+        sys.exit("没有可推理的 job（见上方跳过原因）")
+    if args.strict and len(jobs) < len(bench) * len(formats):
+        sys.exit("--strict：存在解析失败的表，已退出")
 
     out_dir = _ROOT / args.out
     out_dir.mkdir(parents=True, exist_ok=True)

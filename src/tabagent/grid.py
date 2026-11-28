@@ -282,7 +282,11 @@ def parse_html_table(html: str, header_depth: int | None = None,
     try:
         from lxml import etree
     except ImportError as e:  # pragma: no cover
-        raise ImportError("需要 lxml：pip install lxml") from e
+        # 不要把原始错误吞掉：lxml 装了但 etree 加载失败（缺 libxml2、
+        # 被同名目录遮蔽、wheel 损坏）时，原始信息才是关键线索。
+        raise ImportError(
+            f"lxml.etree 导入失败（pip install --force-reinstall lxml）。"
+            f"原始错误：{type(e).__name__}: {e}") from e
 
     # 必须显式声明 utf-8：lxml 的 HTMLParser 默认按 latin-1 解码，
     # 不声明会把中文变成乱码（往返解析也就不相等了）。

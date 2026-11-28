@@ -21,9 +21,46 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterator, Sequence
 
-__all__ = ["MergedRegion", "Grid", "parse_html_table"]
+__all__ = ["MergedRegion", "Grid", "parse_html_table", "clean_wikitable"]
 
 _WS = re.compile(r"\s+")
+
+# 维基表格里"不是正文"的元素：排序键、脚注角标、编辑链接等。
+# 不清洗的话模型会把 ``Sixth Sense, The``（sortkey）和 ``[20]``（脚注）
+# 当成单元格内容，这些噪声与"结构理解"无关，会污染所有格式的对比。
+_DROP_TAGS = frozenset({"style", "script"})
+_DROP_CLASSES = frozenset({"sortkey", "sorttext", "reference", "noprint",
+                           "mw-editsection", "metadata", "navbar"})
+_FOOTNOTE = re.compile(r"^\s*[\[(]\s*\d+\s*[\])]\s*$")
+
+
+def _drop_element(el) -> None:
+    parent = el.getparent()
+    if parent is not None:
+        parent.remove(el)
+
+
+def clean_wikitable(table) -> int:
+    """就地剔除维基表格的噪声元素，返回删除个数。
+
+    规则（与 WTQ 官方 ``table-to-csv.py`` 的 ``remove_hidden`` 对齐）：
+    ``<style>/<script>``、``class`` 命中排序键/脚注/编辑链接的元素、
+    以及文本形如 ``[12]`` 的 ``<sup>``。
+    """
+    removed = 0
+    for el in list(table.iter()):
+        if not isinstance(el.tag, str):
+            continue            # 跳过注释节点
+        if el is table:
+            continue
+        if el.tag in _DROP_TAGS:
+            _drop_element(el); removed += 1; continue
+        cls = set((el.get("class") or "").split())
+        if cls & _DROP_CLASSES:
+            _drop_element(el); removed += 1; continue
+        if el.tag == "sup" and _FOOTNOTE.match("".join(el.itertext())):
+            _drop_element(el); removed += 1
+    return removed
 
 
 def _clean(text: str) -> str:
@@ -232,14 +269,15 @@ def _cell_text(el) -> str:
 
 
 def parse_html_table(html: str, header_depth: int | None = None,
-                     caption: str = "") -> Grid:
+                     caption: str = "", clean: bool = True) -> Grid:
     """把 HTML 表格解析成 :class:`Grid`。
 
     行为约定
     --------
     * 取文档中**第一张** ``<table>``；找不到抛 ``ValueError``。
     * ``rowspan`` / ``colspan`` 缺省或非法时按 1 处理，并夹到表格范围内。
-    * ``header_depth`` 为 None 时，按"开头连续若干整行都是 th"推断。
+    * ``header_depth`` 为 None 时，按"开头连续整行都是 th"推断。
+    * ``clean=True`` 时先剔除维基噪声（排序键、脚注角标、编辑链接）。
     """
     try:
         from lxml import etree
@@ -255,6 +293,8 @@ def parse_html_table(html: str, header_depth: int | None = None,
     table = root.find(".//table")
     if table is None:
         raise ValueError("HTML 中没有 <table>")
+    if clean:
+        clean_wikitable(table)
 
     occ: dict[tuple[int, int], tuple[str, tuple[int, int]]] = {}
     merged: list[MergedRegion] = []

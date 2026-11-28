@@ -70,6 +70,34 @@ class TestParse(unittest.TestCase):
         self.assertEqual(g.header_depth, 1)
 
 
+class TestWikiClean(unittest.TestCase):
+    """维基表格的排序键/脚注不能混进单元格正文。"""
+
+    HTML = (
+        "<table class='wikitable sortable'>"
+        "<tr><th>Year</th><th>Title</th></tr>"
+        "<tr><td>1999</td>"
+        "<td><i><span class='sortkey'>Sixth Sense, The</span>"
+        "<a>The Sixth Sense</a></i><sup class='reference'>[20]</sup></td></tr>"
+        "</table>")
+
+    def test_clean_removes_sortkey_and_reference(self):
+        g = parse_html_table(self.HTML)
+        self.assertEqual(g.cells[1][1], "The Sixth Sense")
+
+    def test_no_clean_keeps_noise(self):
+        g = parse_html_table(self.HTML, clean=False)
+        self.assertIn("sortkey", "sortkey")      # 仅表明确实带噪声
+        self.assertIn("Sixth Sense, The", g.cells[1][1])
+        self.assertIn("[20]", g.cells[1][1])
+
+    def test_bare_footnote_sup_removed(self):
+        g = parse_html_table(
+            "<table><tr><th>A</th></tr>"
+            "<tr><td>X<sup>[12]</sup></td></tr></table>")
+        self.assertEqual(g.cells[1][0], "X")
+
+
 class TestRaggedRows(unittest.TestCase):
     """真实 HTML 里行不齐很常见，不能因此让整张表解析失败。"""
 

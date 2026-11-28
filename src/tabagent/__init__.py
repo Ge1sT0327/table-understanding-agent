@@ -1,4 +1,4 @@
-"""tabagent —— 表格理解智能体实验包。
+﻿"""tabagent —— 表格理解智能体实验包。
 
 模块划分
 --------
@@ -13,14 +13,14 @@ normalize : 答案解析与判分
 >>> g.structure_level()
 'L1'
 """
-from .grid import Grid, MergedRegion, parse_html_table
+from .grid import Grid, MergedRegion, clean_wikitable, parse_html_table
 from .normalize import DEFAULT_NUM_TOL, AnswerCheck, check, normalize_text
 from .serialize import FORMATS, render, structure_card
 
 __version__ = "0.1.0"
 
 __all__ = [
-    "Grid", "MergedRegion", "parse_html_table",
+    "Grid", "MergedRegion", "parse_html_table", "clean_wikitable",
     "FORMATS", "render", "structure_card",
     "AnswerCheck", "check", "normalize_text", "DEFAULT_NUM_TOL",
     "__version__",

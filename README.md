@@ -146,14 +146,16 @@ code/
     setup_autodl.sh         # 一键搭建（环境/依赖/模型/数据/自检）
     check_env.py            # 环境自检 + 24GB 显存预算估算
     smoke_test.py           # 第 0 号实验；--dry-run 无需 GPU
+    validate_parse.py       # 在真实 WTQ 表格上验证解析鲁棒性（纯 CPU）
   data/  results/  figures/ # 数据、结果、图（data/results 不入库）
 ```
 
 ### 6.3 质量门禁（改代码后必须全绿）
 
 ```bash
-python -m unittest discover -s tests -t tests      # 29 项契约测试
+python -m unittest discover -s tests -t tests      # 31 项契约测试
 python scripts/smoke_test.py --dry-run             # 数据链路，无需 GPU
+python scripts/validate_parse.py --limit 200       # 真实表格解析验证（需 WTQ 数据）
 ```
 
 两组测试是**实验有效性的前提**，不是锦上添花：
@@ -170,6 +172,24 @@ python scripts/smoke_test.py --dry-run             # 数据链路，无需 GPU
 > 已修的两类真实缺陷：① lxml 的 `HTMLParser` 默认按 latin-1 解码，
 > 不显式声明 `encoding="utf-8"` 时中文全变乱码、往返解析失败；
 > ② 复合列名用 `|` 做分隔符会破坏 Markdown 表格结构，已改为 `_`。
+
+### 6.5 解析鲁棒性验证（真实数据，最容易被忽略的一步）
+
+合成表测不出真实维基表格的脏结构。`validate_parse.py` 用 WTQ 官方 TSV 当金标准，
+逐格比对，把问题分成四类：
+
+| 判定 | 含义 | 该怎么做 |
+|---|---|---|
+| `ok` | 行列与单元格都对得上 | — |
+| `shape_mismatch` | 行列数与 TSV 不一致 | 多半是嵌套 `<table>` 取错或 colspan 越界 |
+| `cell_mismatch` | 行列对但文本冲突率 > 2% | 查是否取到说明文字/脚注 |
+| `parse_error` | 直接抛异常 | 最高优先级，样例必须进 `tests/` 做回归 |
+
+> 合并单元格的"约定差异"（TSV 只写首行、我们 fill-forward）**不算冲突**：
+> 只统计"双方都非空且不相等"的格子。
+
+已知并已修复的真实缺陷：行不齐（某行少几个 `<td>`）原本会让整张表抛
+`ValueError`，现改为补空串（见 `tests/test_grid.py::TestRaggedRows`）。
 
 ### 6.4 编码约定
 

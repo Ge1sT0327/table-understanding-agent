@@ -70,6 +70,28 @@ class TestParse(unittest.TestCase):
         self.assertEqual(g.header_depth, 1)
 
 
+class TestRaggedRows(unittest.TestCase):
+    """真实 HTML 里行不齐很常见，不能因此让整张表解析失败。"""
+
+    def test_short_row_is_padded(self):
+        html = ("<table>"
+                "<tr><th>A</th><th>B</th></tr>"
+                "<tr><td>1</td></tr>"
+                "</table>")
+        g = parse_html_table(html)
+        self.assertEqual((g.rows, g.cols), (2, 2))
+        self.assertEqual(g.cells[1][1], "")      # 补齐为空串，不是 None
+
+    def test_long_row_widens_table(self):
+        html = ("<table>"
+                "<tr><th>A</th><th>B</th></tr>"
+                "<tr><td>1</td><td>2</td><td>3</td></tr>"
+                "</table>")
+        g = parse_html_table(html)
+        self.assertEqual(g.cols, 3)
+        self.assertEqual(g.cells[0][2], "")      # 表头行被补齐
+
+
 class TestStructureLevel(unittest.TestCase):
     """分层规则必须是可执行的，不能只写在文档里。"""
 

@@ -1,4 +1,4 @@
-﻿"""表格网格模型：实验的唯一真相源。
+"""表格网格模型：实验的唯一真相源。
 
 设计约束（来自实验方案）
 --------------------------
@@ -287,6 +287,14 @@ def parse_html_table(html: str, header_depth: int | None = None,
     cells: list[list[str | None]] = [[None] * n_cols for _ in range(n_rows)]
     for (r, c), (text, anchor) in occ.items():
         cells[r][c] = text if (r, c) == anchor else None
+
+    # 行不齐补齐：真实 HTML 里某些行少几个 <td> 很常见（手工编辑、被 parser 吞掉）。
+    # 这些位置不属于任何合并区域，补空串而不是让整张表解析失败。
+    covered = {pos for m in merged for pos in m.cells()}
+    for r in range(n_rows):
+        for c in range(n_cols):
+            if cells[r][c] is None and (r, c) not in covered:
+                cells[r][c] = ""
 
     if header_depth is None:
         depth = 0

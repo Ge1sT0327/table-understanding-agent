@@ -147,6 +147,7 @@ code/
     check_env.py            # 环境自检 + 24GB 显存预算估算
     smoke_test.py           # 第 0 号实验；--dry-run 无需 GPU
     validate_parse.py       # 在真实 WTQ 表格上验证解析鲁棒性（纯 CPU）
+    build_dataset.py        # 按 L1/L2/L3 分层抽样，生成 bench_v1.jsonl
   data/  results/  figures/ # 数据、结果、图（data/results 不入库）
 ```
 
@@ -190,6 +191,19 @@ python scripts/validate_parse.py --limit 200       # 真实表格解析验证（
 
 已知并已修复的真实缺陷：行不齐（某行少几个 `<td>`）原本会让整张表抛
 `ValueError`，现改为补空串（见 `tests/test_grid.py::TestRaggedRows`）。
+
+### 6.6 分层抽样（解析验证之后立刻做）
+
+```bash
+python scripts/build_dataset.py --dry-run     # 只看每层可用题量
+python scripts/build_dataset.py              # 抽 150/层，写 data/processed/bench_v1.jsonl
+```
+
+实测可用量（WTQ 2108 表）：L1 = 1499 表 / L2 = 66 表 / L3 = 543 表。
+**L2 表数不足**，脚本会告警——多级表头样本需从 HiTab 补（其 98.1% 为层级表）。
+
+抽样用「层内轮转」而非纯随机：第 1 轮每表取 1 题、第 2 轮再取 1 题，
+避免被少数挂题多的大表主导。
 
 ### 6.4 编码约定
 

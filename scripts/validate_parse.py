@@ -64,7 +64,7 @@ def find_data_root(explicit: str | None) -> Path:
 
 
 def read_tsv(path: Path) -> list[list[str]]:
-    with path.open(encoding="utf-8", newline="") as f:
+    with path.open(encoding="utf-8-sig", newline="") as f:
         return [row for row in csv.reader(f, delimiter="\t")]
 
 

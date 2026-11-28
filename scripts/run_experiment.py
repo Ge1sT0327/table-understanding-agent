@@ -86,7 +86,24 @@ def build_jobs(bench: list[dict], root: Path, formats: list[str],
                limit: int = 0) -> list[dict]:
     """每个 (题目, 格式) 一条 job；同表只解析一次。"""
     if limit:
-        bench = bench[:limit]
+        # 跨层轮转取，避免 --limit 只命中 bench 头部（全 L1）而漏测 L2/L3
+        by_level: dict[str, list[dict]] = defaultdict(list)
+        for it in bench:
+            by_level[it["level"]].append(it)
+        order: list[dict] = []
+        cursor = {k: 0 for k in by_level}
+        while len(order) < limit:
+            progressed = False
+            for lv in sorted(by_level):
+                if cursor[lv] < len(by_level[lv]):
+                    order.append(by_level[lv][cursor[lv]])
+                    cursor[lv] += 1
+                    progressed = True
+                    if len(order) >= limit:
+                        break
+            if not progressed:
+                break
+        bench = order
     grid_cache: dict[str, object] = {}
     jobs: list[dict] = []
     for it in bench:

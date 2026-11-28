@@ -148,6 +148,7 @@ code/
     smoke_test.py           # 第 0 号实验；--dry-run 无需 GPU
     validate_parse.py       # 在真实 WTQ 表格上验证解析鲁棒性（纯 CPU）
     build_dataset.py        # 按 L1/L2/L3 分层抽样，生成 bench_v1.jsonl
+    run_experiment.py       # 主执行器：格式×层级配对评测；--fake 可无 GPU 自测
   data/  results/  figures/ # 数据、结果、图（data/results 不入库）
 ```
 
@@ -204,6 +205,25 @@ python scripts/build_dataset.py              # 抽 150/层，写 data/processed/
 
 抽样用「层内轮转」而非纯随机：第 1 轮每表取 1 题、第 2 轮再取 1 题，
 避免被少数挂题多的大表主导。
+
+### 6.7 跑预实验
+
+```bash
+# 1) 抽样（450 题：150/层）
+python scripts/build_dataset.py --n-per-level 150 --max-per-table 3
+
+# 2) 无 GPU 自检全链路（假模型，验证抽象层/判分/统计）
+python scripts/run_experiment.py --fake --limit 12
+
+# 3) 真实推理（切有卡模式）
+python scripts/run_experiment.py \
+    --formats csv,markdown,html,html+card --out results/r1
+```
+
+产出 `results/r1/predictions.jsonl`（逐条，含判分状态）与
+`metrics.json`（按格式、按格式×层级、McNemar 配对检验）。
+
+**配对设计**：同一 `item_id` 在每种格式下各跑一次，因此可直接做 McNemar。
 
 ### 6.4 编码约定
 

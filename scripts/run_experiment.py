@@ -182,6 +182,37 @@ def run_vllm(jobs: list[dict], args) -> list[dict]:
     return jobs
 
 
+def run_hf(jobs: list[dict], args) -> list[dict]:
+    """transformers 直推（兜底后端）。比 vLLM 慢一个数量级，但依赖最小。"""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    print(f"加载模型（transformers 后端）：{args.model}")
+    tok = AutoTokenizer.from_pretrained(args.model)
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model, torch_dtype=torch.bfloat16, device_map="cuda")
+    model.eval()
+
+    t0 = time.time()
+    for i, j in enumerate(jobs, 1):
+        msgs = [{"role": "user", "content": j["prompt"]}]
+        text = tok.apply_chat_template(msgs, tokenize=False,
+                                       add_generation_prompt=True)
+        enc = tok(text, return_tensors="pt").to("cuda")
+        j["prompt_tokens"] = int(enc.input_ids.shape[1])
+        with torch.inference_mode():
+            out = model.generate(**enc, max_new_tokens=args.max_tokens,
+                                 do_sample=False,
+                                 pad_token_id=tok.eos_token_id)
+        gen = out[0][enc.input_ids.shape[1]:]
+        j["answer"] = tok.decode(gen, skip_special_tokens=True).strip()
+        j["output_tokens"] = int(gen.shape[0])
+        if i % 50 == 0:
+            print(f"  {i}/{len(jobs)}  {time.time() - t0:.0f}s")
+    print(f"完成 {len(jobs)} 次，耗时 {time.time() - t0:.1f}s")
+    return jobs
+
+
 def run_serve(jobs: list[dict], args) -> list[dict]:
     from openai import OpenAI
 
@@ -295,6 +326,8 @@ def main() -> None:
                     help="任何表解析失败即退出（用于排查环境问题）")
     ap.add_argument("--fake", action="store_true", help="假模型，无 GPU 自测")
     ap.add_argument("--serve", action="store_true")
+    ap.add_argument("--hf", action="store_true",
+                    help="用 transformers 直推（兜底，慢）")
     ap.add_argument("--model", default="/root/autodl-tmp/models/Qwen2.5-7B-Instruct")
     ap.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     ap.add_argument("--served-model-name", default="qwen7b")
@@ -337,6 +370,8 @@ def main() -> None:
         jobs = run_fake(jobs)
     elif args.serve:
         jobs = run_serve(jobs, args)
+    elif args.hf:
+        jobs = run_hf(jobs, args)
     else:
         jobs = run_vllm(jobs, args)
     jobs = score(jobs)
@@ -348,7 +383,8 @@ def main() -> None:
     summary = summarize(jobs, formats, levels)
     summary["meta"] = {"n_jobs": len(jobs), "formats": formats,
                        "levels": levels, "elapsed_s": round(time.time() - t0, 1),
-                       "mode": "fake" if args.fake else ("serve" if args.serve else "vllm")}
+                       "mode": ("fake" if args.fake else "serve" if args.serve
+                             else "hf" if args.hf else "vllm")}
     (out_dir / "metrics.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 

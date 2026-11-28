@@ -208,6 +208,16 @@ python scripts/build_dataset.py              # 抽 150/层，写 data/processed/
 
 ### 6.7 跑预实验
 
+**依赖版本必须成套**（torch 2.5.1 只能配 vLLM 0.8.x + transformers 4.51.x）：
+
+```bash
+pip install "vllm==0.8.5" "transformers==4.51.3" \
+    -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+transformers 5.x 要求 torch>=2.6，与 torch 2.5.1 冲突（会静默禁用 PyTorch）。
+若 vLLM 安装失败，可先跑 `--hf`（transformers 直推，慢约 10 倍）不阻塞实验。
+
 ```bash
 # 1) 抽样（450 题：150/层）
 python scripts/build_dataset.py --n-per-level 150 --max-per-table 3
@@ -217,6 +227,10 @@ python scripts/run_experiment.py --fake --limit 12
 
 # 3) 真实推理（切有卡模式）
 python scripts/run_experiment.py \
+    --formats csv,markdown,html,html+card --out results/r1
+
+# vLLM 不可用时的兜底（同样产出一样的结果文件）
+python scripts/run_experiment.py --hf \
     --formats csv,markdown,html,html+card --out results/r1
 ```
 

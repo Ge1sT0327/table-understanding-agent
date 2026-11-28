@@ -43,13 +43,19 @@ QTYPE_COLS = {"id", "utterance", "context", "targetValue"}
 
 
 def short_key(path: str) -> str:
-    """把任意写法归一成 '200-csv/1.html' 形式，用于表与题目的对齐。
+    """归一成 ``200-csv/1``（目录名 + 主干名，不含扩展名）。
 
-    WTQ 元数据里的 context 形如 ``csv/200-csv/1.html``，而目录遍历得到的
-    路径可能带 ``./``、反斜杠或嵌套前缀。只取最后两段最稳。
+    为什么必须去扩展名：WTQ 题目元数据里的 context 是 ``203-csv/591.csv``，
+    而表文件是 ``203-csv/591.html`` —— 同一张表的不同扩展名。
+    统一到"目录名/主干名"才能对齐。
     """
     parts = str(path).replace("\\", "/").strip().strip("/").split("/")
-    return "/".join(parts[-2:]) if len(parts) >= 2 else (parts[-1] if parts else "")
+    parts = [p for p in parts if p]
+    if not parts:
+        return ""
+    name = parts[-1]
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return f"{parts[-2]}/{stem}" if len(parts) >= 2 else stem
 
 
 def find_root(explicit: str | None) -> Path:
@@ -65,7 +71,7 @@ def find_root(explicit: str | None) -> Path:
 
 
 # ---------------------------------------------------------------- 表层级
-CACHE_VERSION = 2          # 缓存结构/键规则变更时 +1，旧缓存自动失效
+CACHE_VERSION = 3          # 缓存结构/键规则变更时 +1，旧缓存自动失效
 
 
 def build_level_cache(root: Path, cache: Path) -> dict[str, dict]:
@@ -212,7 +218,7 @@ def main() -> None:
     # 去重：WTQ 的 data/ 里有多个划分文件会重复收录同一题
     seen, uniq = set(), []
     for q in questions:
-        k = (q["split"], q["qid"], q["table"], q["question"])
+        k = (q["qid"], q["table"], q["question"])   # 不含 split
         if k not in seen:
             seen.add(k)
             uniq.append(q)

@@ -1,0 +1,145 @@
+# 表格理解智能体 — 实验代码仓
+
+课题：基于 LLMs 的表格理解智能体设计与评测关键技术研究
+环境基线：AutoDL · RTX 4090 24GB · Qwen2.5-7B-Instruct（bf16）
+
+---
+
+## 一、技术选型（先看这张表）
+
+| 层 | 选型 | 为什么是它 | 为什么不选备选 |
+|---|---|---|---|
+| **推理/服务框架** | **vLLM** | 支持离线批量 `LLM.generate()` 与服务 `vllm serve` 两种模式，Qwen 系列一等公民；离线批量比服务模式吞吐高 2 倍以上 | 只要 transformers：慢 10–20 倍，2000+ 次推理要跑几小时；TGI 生态窄、对 Qwen 支持滞后；SGLang 部分场景更快但调参成本高，不适合本科毕设 |
+| **深度学习底座** | **PyTorch**（由 vLLM 带入，**不要手选**） | vLLM 的 `pyproject.toml` 会把 torch 钉到精确版本，pip 装 vllm 时自动匹配 | 手动 `pip install torch` 再装 vllm = 版本冲突第一来源 |
+| **Python** | **3.11**（3.12 可，3.13 不要） | vLLM 声明 `requires-python >=3.10,<3.15`，classifiers 覆盖 3.10/3.11/3.12；3.11 是生态最稳的一档 | 3.13 上部分科学计算/编译类 wheel 覆盖晚；3.8 已被主流放弃 |
+| **CUDA** | **不用选** | pip 装的 torch 自带 CUDA runtime，和驱动解耦；只需 `nvidia-smi` 右上角驱动支持版本 ≥ 12.x | 单独装 CUDA Toolkit 纯属多余，还容易与 torch 内置 runtime 打架 |
+| **智能体框架** | **自研轻量 ReAct 循环**（约 200 行）+ `openai` SDK | 论文要"可解释轨迹"，需要逐步记录思考/工具名/参数/观察；自研才能把日志格式完全捏在手里 | **不要 LangChain**：把 prompt、工具调用、重试都埋进抽象层，轨迹难对齐、复现难、审稿人问"你自己做了什么"不好答。需要多智能体时再上 LangGraph |
+| **表格解析** | `lxml` + `beautifulsoup4` + `pandas` + `openpyxl` | 轻、快、可控；WTQ 是 HTML、TableEval 是 Excel、HiTab 是 JSON | 不上 Docling / Unstructured：黑盒多、改不动，且本课题核心是"自己控制序列化"，不能被框架代劳 |
+| **评测** | 自研脚本（指标自定义：EM / ACC_num / ToolArgAcc / token / 延迟） | 表格 QA 的答案解析规则高度定制，通用框架塞不进去 | 初期不上 lm-eval-harness（可后加做通用对照），不上 OpenCompass（重） |
+| **实验管理** | YAML 配置 + JSONL 结果 + 目录快照 | 够用、透明、好复查 | 初期不上 Hydra / W&B；等实验矩阵变复杂再引入 |
+
+---
+
+## 二、装环境（AutoDL）
+
+```bash
+# 1) 选实例：RTX 4090 24GB，镜像选任意 PyTorch 2.x（自带驱动即可，镜像里的 torch 不用管）
+# 2) 上传/克隆本仓到 /root/autodl-tmp/code
+cd /root/autodl-tmp/code
+
+# 3) 一键搭建（建 conda 环境 + 装依赖 + 自检）
+bash scripts/setup_autodl.sh --with-model
+```
+
+手工版：
+
+```bash
+nvidia-smi                                   # 看驱动与 CUDA Version
+conda create -n tabenv python=3.11 -y
+conda activate tabenv
+pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+python scripts/check_env.py                  # 自检，必须全绿
+```
+
+**断线重连后**（AutoDL 每次登录都要重新激活）：
+
+```bash
+source /root/miniconda3/etc/profile.d/conda.sh
+conda activate tabenv
+```
+
+---
+
+## 三、跑通全链路（第 0 号实验）
+
+```bash
+python scripts/smoke_test.py --model /root/autodl-tmp/models/Qwen2.5-7B-Instruct
+```
+
+它会用一张**含合并单元格与多级表头**的小表，三种格式各问 3 题，输出答案对照表 + prompt token 数。
+这一步同时验证：模型能加载、bf16 正常、表格 prompt 格式对、答案解析规则可用。
+
+预期看到什么：
+
+- 三种格式都能答对 3 题 → 链路通，可以放量
+- HTML 的 prompt token 明显高于 CSV → 这就是"结构显式度的成本"，是预实验要量化的东西
+- 若某格式答错，先记进失败案例库，不要急着换模型
+
+---
+
+## 四、起服务（交互式智能体调试用）
+
+```bash
+# 前台
+vllm serve /root/autodl-tmp/models/Qwen2.5-7B-Instruct \
+    --served-model-name qwen7b \
+    --dtype bfloat16 \
+    --max-model-len 32768 \
+    --gpu-memory-utilization 0.90 \
+    --enforce-eager \
+    --port 8000
+```
+
+四个参数的理由：
+
+| 参数 | 理由 |
+|---|---|
+| `--dtype bfloat16` | **不要量化**。4090 装得下 bf16（权重约 15.2GB），量化会变成"格式 vs 精度"的混淆变量 |
+| `--max-model-len 32768` | Qwen2.5 原生 32K；单表最长的 HTML 也就 5–8K，留足余量 |
+| `--enforce-eager` | 关 CUDA graph，降低批处理非确定性。你这个实验靠"配对比较"出结论，确定性比速度重要 |
+| `--gpu-memory-utilization 0.90` | 留 10% 给激活，避免 OOM |
+
+本地 SSH 隧道访问：`ssh -L 8000:127.0.0.1:8000 -p <端口> root@<AutoDL地址>`
+
+---
+
+## 五、十条必踩的坑（提前避开）
+
+1. **不要手动装 torch**。`pip install vllm` 会带入匹配版本；先装 torch 再装 vllm，十有八九冲突。
+2. **不要用 CUDA 11.8 镜像**。4090 是 sm_89，cu118 的 wheel 已停止维护。
+3. **不要装 Python 3.13**。生态覆盖不全，出问题时难以判断是代码问题还是环境问题。
+4. **`--dtype` 必须显式写 bfloat16**。默认可能走 float16，表格长文本下更容易溢出。
+5. **模型放 `/root/autodl-tmp`**，不要放系统盘（系统盘小且换实例会丢）。
+6. **先 `source /etc/network_turbo`** 再装包/下模型，否则速度感人。
+7. **`pip freeze > requirements.lock.txt`** 进代码仓。AutoDL 换实例环境全丢，这一步能省半天。
+8. **结果别只留在实例上**。跑完立刻下载回本地，实例释放后数据不可恢复。
+9. **无卡模式（约 0.1 元/时）写代码调 bug**，确认要出数了再开卡。4090 约 2 元/时。
+10. **vLLM 的批处理不完全确定**。同题 `temperature=0` 重复跑可能有细微差异，论文里要报"重复一致率"。
+
+---
+
+## 六、目录结构
+
+```
+code/
+  requirements.txt          # 业务依赖（torch/vllm 交给 vllm 决定）
+  requirements.lock.txt     # pip freeze 产出，换实例复原用
+  scripts/
+    setup_autodl.sh         # 一键搭建
+    check_env.py            # 环境自检 + 显存预算估算
+    smoke_test.py           # 第 0 号实验：全链路冒烟
+  data/
+    raw/                    # WTQ / HiTab / AIT-QA 原始数据
+    processed/              # 重建后的网格 + merged_regions（jsonl）
+  src/
+    parse/                  # 结构重建：HiTab JSON → 网格 → HTML
+    serialize/              # 四种序列化（同一网格 → 文本）
+    prompt/                 # 统一提示模板
+    infer/                  # 推理封装（offline / openai 双后端）
+    eval/                   # 归一化、指标、统计检验
+  tests/                    # 序列化与归一化的单元测试
+  results/                  # 每次实验一个目录（config 快照 + 原始输出 + 指标）
+  figures/
+```
+
+---
+
+## 七、下一步
+
+按周计划，环境通了之后依次做：
+
+1. `src/parse/` 结构重建（HiTab `merged_regions` → `rowspan/colspan`）
+2. `src/serialize/` 四种格式 + 单测（3 张手造表验证 span 展开）
+3. 分层抽样 450 题（L1/L2/L3 各 150）+ 自动打标
+4. `src/infer/` 批量推理（断点续跑 + 缓存）
+5. 跑 R1 主实验（1,800 次）→ 出「结构复杂度 × 格式」热力图

@@ -1,0 +1,32 @@
+﻿# ---- 数据与模型（体积大，不入库）----
+data/
+models/
+results/
+*.jsonl.tmp
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv*/
+env/
+.python-version
+
+# ---- 实验产物 ----
+*.log
+*.lock.json
+runs/
+wandb/
+
+# ---- 系统与编辑器 ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.ipynb_checkpoints/
+
+# ---- 钥匙类 ----
+.env
+*.pem
+token*.txt

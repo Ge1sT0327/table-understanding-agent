@@ -1,0 +1,31 @@
+﻿item_id,qid,table,split,question,gold,html,markdown,csv,card,original_group,hypothesis,check
+L1-0015,ns-128,csv/203-csv/195.csv,pristine-seen-tables,what is the number of pumps whose typical use is low output temperature?,2,2,3,3,3,仅HTML对,类别计数,核对低温用途列和符合条件的泵行数
+L1-0024,nt-177,csv/202-csv/250.csv,training,which is the most recent source for the name?,Clavijo,Clavijo,1404,Clavijo,Clavijo,仅HTML对,实体与年份,核对返回的是来源名还是时间列
+L1-0055,nt-5717,csv/204-csv/125.csv,training,who was king right before kang?,Zhaoxiang,Zhaoxiang,Huai,Wen II,Wei Xiang,仅HTML对,相邻记录,核对 Kang 对应行的前一条
+L1-0082,nu-3587,csv/203-csv/448.csv,pristine-unseen-tables,how many countries had at least $1.5 billion in box office?,5,5,4,4,5,仅HTML对,阈值筛选,检查十亿单位及是否包含等号
+L2-0036,nu-2849,csv/202-csv/258.csv,pristine-unseen-tables,which continent has the greatest population growth between 1975 and 1985?,Asia,Asia,Africa,Africa,Asia,仅HTML对,年度差值,核对两个年份列与绝对增长量
+L2-0042,nu-203,csv/204-csv/719.csv,pristine-unseen-tables,how many years were there more than 6 matches?,4,4,3,4,3,仅HTML对,条件计数,检查大于 6 和大于等于 6
+L2-0083,nt-6404,csv/202-csv/265.csv,training,how many bus routes are handled by trustybus?,2,2,3,3,2,仅HTML对,运营方筛选,原表 Operator 第 5、6 行为 Trustybus，检查别名或重复行
+L2-0136,nt-551,csv/203-csv/201.csv,training,how many of the classes are type salvage tug?,2,2,3,3,2,仅HTML对,类别筛选,原表 Type 第 3、4 行为 Salvage Tug，按类计数
+L3-0019,nu-2304,csv/203-csv/124.csv,pristine-unseen-tables,what song hit the highest chart position?,I Like It,"""I Like It""","""I Like It"" 在 Hot Dance Club Play 图表中达到了第 3 位，是该表格中最高的排名。","""Endlessly"" 在 Billboard Hot 100 榜上的位置是最高，但具体位置是未给出数值的 ""--""，意味着没有具体的排名数字。如果排除未给出具体排名的情况，""24/7"" 在 Hot R&B/Hip-Hop Songs 榜上的位置","""24/7""",仅HTML对,答案抽取,Markdown 已提及曲名并给出解释，先排查评分
+L3-0129,nt-10687,csv/204-csv/607.csv,training,what is the only location in the us?,Aspen,Aspen,"Aspen, USA","Aspen, USA",Aspen,仅HTML对,粒度,"Aspen 和 Aspen, USA 的口径是否相同"
+L1-0014,nt-10277,csv/204-csv/102.csv,training,how many airbases have helipads?,8,5,8,8,8,仅Markdown对,非零计数,Helipads 逐行判大于零，空单元格另记
+L1-0035,nt-2476,csv/203-csv/808.csv,training,how many feet separate the 7th and 8th ranked highest peaks?,20,120,20,20,130,仅Markdown对,排名差值,先核第七和第八名再相减
+L1-0041,nu-637,csv/203-csv/259.csv,pristine-unseen-tables,what other competition did melissa morrison-howard place 6th besides world athletics final?,World Indoor Championships,World Indoor Championships 60 m hurdles,World Indoor Championships,World Indoor Championships,World Indoor Championships,仅Markdown对,附带项目,核对赛事名后缀是否应忽略
+L1-0056,ns-173,csv/201-csv/7.csv,pristine-seen-tables,how many times did the kuwaiti inflation index break 100?,2,3,2,3,2,仅Markdown对,阈值,检查恰好等于 100 的记录
+L2-0007,nu-52,csv/200-csv/18.csv,pristine-unseen-tables,what city has a radio station called the wolf?,Yankton,Yankton/Vermillion,Yankton,Yankton/Vermillion,Yankton,仅Markdown对,多给地点,核对一站多城市的标注粒度
+L2-0024,nt-3499,csv/203-csv/147.csv,training,what is the largest city/municipality by area?,Ragay,Naga City,Ragay,Tinambac,Lupi,仅Markdown对,面积列,核对面积单位及最大值行
+L2-0059,nt-4209,csv/204-csv/292.csv,training,"next to merritt, who was the top scorer?",Cobi Crispin,Amber Merritt,Cobi Crispin,Cobi Crispin,Amber Merritt,仅Markdown对,排除条件,先排除 Merritt 后再排序
+L2-0116,nt-8087,csv/204-csv/873.csv,training,"whose spouse was hu jintao's? wang yeping, or liu yongqing?",Liu Yongqing,Wang Yeping,Liu Yongqing,Liu Yongqing,Wang Yeping,仅Markdown对,配偶映射,核对人名对应行
+L3-0020,nt-12431,csv/203-csv/150.csv,training,how many times was 1st position achieved?,3,2,3,2,2,仅Markdown对,脚注,原表 Position 有两个 1st 和一个 1st*，比较去星号前后
+L3-0136,nt-13616,csv/204-csv/513.csv,training,"when was the first time the attendance was below 20,000?",October 26,September 28,October 26,"October 19,2:00 PM",October 19,仅Markdown对,时间先后,先筛人数再按日期升序
+L1-0079,nt-2394,csv/204-csv/90.csv,training,how many medalists came from kenya?,3,4,4,4,4,两者都错,国家筛选,原表第 3 至 5 行均为 Kenya，检查国籍列
+L1-0114,nt-9033,csv/203-csv/135.csv,training,how many institutions were founded before 1950?,10,7,7,7,7,两者都错,年份筛选,12 行中 1958 和 2005 不满足，其余 10 行符合
+L1-0006,nt-6142,csv/203-csv/615.csv,training,how many democrats were re-elected?,12,14,14,14,17,两者都错,联合条件,区分民主党与成功连任两个条件
+L1-0032,nt-11052,csv/204-csv/565.csv,training,how many games were played in september 1978?,7,5,5,5,5,两者都错,日期筛选,同时匹配月份和年份
+L2-0015,nt-2593,csv/204-csv/634.csv,training,"how many series awarded at least $500,000 in prize money?",3,2,2,2,2,两者都错,边界值,奖金列第 13 行正好 500000，应纳入至少条件
+L2-0062,nt-8438,csv/203-csv/461.csv,training,how many series had 8 episodes?,9,10,10,10,10,两者都错,计数,No. of Ep. 的前九行等于 8，检查汇总条目
+L2-0093,nt-10410,csv/203-csv/266.csv,training,how many groups have above 100 members?,3,2,2,2,2,两者都错,汇总行,Members 大于 100 时要排除 Total，避免重复
+L3-0085,nt-471,csv/204-csv/878.csv,training,how many have a weight over 120 grams?,10,7,7,7,7,两者都错,单位处理,Weight 含单位与电池备注，抽取克数后比较
+L3-0127,nt-751,csv/204-csv/770.csv,training,how many different people scored in the 1997 game?,2,3,3,3,3,两者都错,实体去重,按得分者去重而非统计得分事件
+L3-0144,nt-9195,csv/202-csv/38.csv,training,how many times has she played herself?,6,4,5,5,4,两者都错,角色匹配,先列出对应角色和相关剧集，再核对计数粒度

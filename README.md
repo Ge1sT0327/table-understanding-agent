@@ -1,269 +1,123 @@
-# 表格理解智能体 — 实验代码仓
+# 表格理解智能体 —— 毕设实验仓库
 
-课题：基于 LLMs 的表格理解智能体设计与评测关键技术研究
-环境基线：AutoDL · RTX 4090 24GB · Qwen2.5-7B-Instruct（bf16）
+课题：**基于 LLMs 的表格理解智能体设计与评测关键技术研究**
+环境基线：AutoDL · RTX 4090 24GB · Qwen2.5-7B-Instruct（bf16）· vLLM 0.8.5 · PyTorch 2.6.0+cu124 · transformers 4.51.3 · Python 3.10
 
----
+按周次组织，各周代码相互独立、彼此无 import 依赖：
 
-## 一、技术选型（先看这张表）
+```
+.
+├── README.md          # 本文件：总览与索引
+├── week1/             # 第 1 周：表格解析 / 四格式序列化 / 格式敏感性预实验（tabagent 包）
+│   ├── README.md      # 第 1 周详细说明（技术选型、AutoDL 搭建、代码结构）
+│   ├── src/tabagent/  # 解析、序列化、判分（唯一真相源 Grid）
+│   ├── scripts/       # 解析验证 / 分层抽样 / 推理执行 / 结果分析 / 环境自检
+│   ├── tests/         # 34 项契约测试
+│   └── figures/       # 调研报告用图（研究脉络等）
+├── week2/             # 第 2 周：判分口径复核材料（无代码，仅 CSV）
+│   ├── metrics.csv    # 四种表示的原评分 vs 保守评分
+│   ├── pairs.csv      # 配对差值与置信区间
+│   ├── numeric_review.csv  # 58 条数值判分复核
+│   └── cases30.csv    # 30 道定向对照案例
+└── week3/             # 第 3 周：单步工具调用实验包（wtq_steps，自包含）
+    ├── START_HERE.md  # 上机步骤与指标说明
+    ├── HANDOFF.md     # 阶段 A/B/C 交接书
+    ├── run.py         # 执行器（check / w3 / w4）
+    ├── tools_table.py # lookup / filter 工具与 clean 归一化
+    ├── test_runner.py # 8 项单元测试
+    ├── manifest.json  # sha256 校验清单（防改包）
+    ├── 阶段A_自检报告.md
+    └── data/          # grids.json / jobs.jsonl / references.jsonl（24 题、23 表）
+```
 
-| 层 | 选型 | 为什么是它 | 为什么不选备选 |
+## 各周进展
+
+| 周次 | 内容 | 状态 | 入口 |
 |---|---|---|---|
-| **推理/服务框架** | **vLLM** | 支持离线批量 `LLM.generate()` 与服务 `vllm serve` 两种模式，Qwen 系列一等公民；离线批量比服务模式吞吐高 2 倍以上 | 只要 transformers：慢 10–20 倍，2000+ 次推理要跑几小时；TGI 生态窄、对 Qwen 支持滞后；SGLang 部分场景更快但调参成本高，不适合本科毕设 |
-| **深度学习底座** | **PyTorch**（由 vLLM 带入，**不要手选**） | vLLM 的 `pyproject.toml` 会把 torch 钉到精确版本，pip 装 vllm 时自动匹配 | 手动 `pip install torch` 再装 vllm = 版本冲突第一来源 |
-| **Python** | **3.11**（3.12 可，3.13 不要） | vLLM 声明 `requires-python >=3.10,<3.15`，classifiers 覆盖 3.10/3.11/3.12；3.11 是生态最稳的一档 | 3.13 上部分科学计算/编译类 wheel 覆盖晚；3.8 已被主流放弃 |
-| **CUDA** | **不用选** | pip 装的 torch 自带 CUDA runtime，和驱动解耦；只需 `nvidia-smi` 右上角驱动支持版本 ≥ 12.x | 单独装 CUDA Toolkit 纯属多余，还容易与 torch 内置 runtime 打架 |
-| **智能体框架** | **自研轻量 ReAct 循环**（约 200 行）+ `openai` SDK | 论文要"可解释轨迹"，需要逐步记录思考/工具名/参数/观察；自研才能把日志格式完全捏在手里 | **不要 LangChain**：把 prompt、工具调用、重试都埋进抽象层，轨迹难对齐、复现难、审稿人问"你自己做了什么"不好答。需要多智能体时再上 LangGraph |
-| **表格解析** | `lxml` + `beautifulsoup4` + `pandas` + `openpyxl` | 轻、快、可控；WTQ 是 HTML、TableEval 是 Excel、HiTab 是 JSON | 不上 Docling / Unstructured：黑盒多、改不动，且本课题核心是"自己控制序列化"，不能被框架代劳 |
-| **评测** | 自研脚本（指标自定义：EM / ACC_num / ToolArgAcc / token / 延迟） | 表格 QA 的答案解析规则高度定制，通用框架塞不进去 | 初期不上 lm-eval-harness（可后加做通用对照），不上 OpenCompass（重） |
-| **实验管理** | YAML 配置 + JSONL 结果 + 目录快照 | 够用、透明、好复查 | 初期不上 Hydra / W&B；等实验矩阵变复杂再引入 |
+| 第 1 周 | 文献调研 + 环境搭建 + 解析验证 + 格式敏感性预实验（450 题 × 4 格式 = 1800 次） | 完成 | `week1/` |
+| 第 2 周 | 判分口径复核（原评分 vs 保守评分），无新 GPU 工作 | 完成 | `week2/` |
+| 第 3 周 | 单步工具调用实验：24 题 × 2 格式 = 48 次（固定工具类型，测参数抽取） | 代码与自检就绪，待 GPU 运行 | `week3/` |
+| 第 4 周 | 12 题 × 2 格式 × 2 方法（direct vs agent）= 48 题级运行 | 题集已锁定，**未运行** | `week3/run.py w4` |
 
 ---
 
-## 二、装环境（AutoDL）
+## 第 1 周：格式敏感性预实验（`week1/`）
 
-```bash
-# 1) 选实例：RTX 4090 24GB，镜像选任意 PyTorch 2.x（自带驱动即可，镜像里的 torch 不用管）
-# 2) 上传/克隆本仓到 /root/autodl-tmp/code
-cd /root/autodl-tmp/code
+- 数据：WTQ 2108 张表全部解析成功（100%、往返一致）；按结构复杂度分层 L1 1499 / L2 66 / L3 543；可用题目 22012，按层各抽 150 题。
+- 设计：同一批 450 题在 CSV / Markdown / HTML / HTML+结构卡片 四种表示下各推理一次（配对，共 1800 次）；提示词只有表格槽位不同。
+- 结果：
 
-# 3) 一键搭建（建 conda 环境 + 装依赖 + 自检）
-bash scripts/setup_autodl.sh --with-model
-```
+| 格式 | 准确率 | prompt token | 相对成本 |
+|---|---|---|---|
+| CSV | 51.33% | 1031 | 1.00× |
+| Markdown | 51.33% | 1180 | 1.15× |
+| HTML | 54.89% | 1897 | 1.84× |
+| HTML+结构卡片 | 55.11% | 2081 | 2.02× |
 
-手工版：
+- 结论：整体格式差异小（最大 3.8pp）而成本近翻倍；分层后方向相反（HTML−CSV：L1 −3.3pp、L2 +8.0pp、L3 +6.0pp）；结构卡片无增量（p=1.0，token +9.7%）→ 主实验弃用；计数题四种格式均仅 32.5%–38.3%，是共同瓶颈，需靠确定性工具解决。
 
-```bash
-nvidia-smi                                   # 看驱动与 CUDA Version
-conda create -n tabenv python=3.11 -y
-conda activate tabenv
-pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-pip install -e .                             # 安装 tabagent 包
-python scripts/check_env.py                  # 自检，必须全绿
-```
+详细说明与运行命令见 [`week1/README.md`](week1/README.md)。
 
-**断线重连后**（AutoDL 每次登录都要重新激活）：
+## 第 2 周：判分口径复核（`week2/`）
 
-```bash
-source /root/miniconda3/etc/profile.d/conda.sh
-conda activate tabenv
-```
+用第 1 周旧预测做离线复核，不涉及 GPU。原评分与保守评分并列保留，**保守分不是官方分**。
 
----
-
-## 三、跑通全链路（第 0 号实验）
-
-```bash
-python scripts/smoke_test.py --model /root/autodl-tmp/models/Qwen2.5-7B-Instruct
-```
-
-它会用一张**含合并单元格与多级表头**的小表，三种格式各问 3 题，输出答案对照表 + prompt token 数。
-这一步同时验证：模型能加载、bf16 正常、表格 prompt 格式对、答案解析规则可用。
-
-预期看到什么：
-
-- 三种格式都能答对 3 题 → 链路通，可以放量
-- HTML 的 prompt token 明显高于 CSV → 这就是"结构显式度的成本"，是预实验要量化的东西
-- 若某格式答错，先记进失败案例库，不要急着换模型
-
----
-
-## 四、起服务（交互式智能体调试用）
-
-```bash
-# 前台
-vllm serve /root/autodl-tmp/models/Qwen2.5-7B-Instruct \
-    --served-model-name qwen7b \
-    --dtype bfloat16 \
-    --max-model-len 32768 \
-    --gpu-memory-utilization 0.90 \
-    --enforce-eager \
-    --port 8000
-```
-
-四个参数的理由：
-
-| 参数 | 理由 |
-|---|---|
-| `--dtype bfloat16` | **不要量化**。4090 装得下 bf16（权重约 15.2GB），量化会变成"格式 vs 精度"的混淆变量 |
-| `--max-model-len 32768` | Qwen2.5 原生 32K；单表最长的 HTML 也就 5–8K，留足余量 |
-| `--enforce-eager` | 关 CUDA graph，降低批处理非确定性。你这个实验靠"配对比较"出结论，确定性比速度重要 |
-| `--gpu-memory-utilization 0.90` | 留 10% 给激活，避免 OOM |
-
-本地 SSH 隧道访问：`ssh -L 8000:127.0.0.1:8000 -p <端口> root@<AutoDL地址>`
-
----
-
-## 五、十条必踩的坑（提前避开）
-
-1. **不要手动装 torch**。`pip install vllm` 会带入匹配版本；先装 torch 再装 vllm，十有八九冲突。
-2. **不要用 CUDA 11.8 镜像**。4090 是 sm_89，cu118 的 wheel 已停止维护。
-3. **不要装 Python 3.13**。生态覆盖不全，出问题时难以判断是代码问题还是环境问题。
-4. **`--dtype` 必须显式写 bfloat16**。默认可能走 float16，表格长文本下更容易溢出。
-5. **模型放 `/root/autodl-tmp`**，不要放系统盘（系统盘小且换实例会丢）。
-6. **先 `source /etc/network_turbo`** 再装包/下模型，否则速度感人。
-7. **`pip freeze > requirements.lock.txt`** 进代码仓。AutoDL 换实例环境全丢，这一步能省半天。
-8. **结果别只留在实例上**。跑完立刻下载回本地，实例释放后数据不可恢复。
-9. **无卡模式（约 0.1 元/时）写代码调 bug**，确认要出数了再开卡。4090 约 2 元/时。
-10. **vLLM 的批处理不完全确定**。同题 `temperature=0` 重复跑可能有细微差异，论文里要报"重复一致率"。
-
----
-
-## 六、代码结构与质量门禁
-
-### 6.1 架构：Grid 是唯一真相源
-
-```
-HTML 表格
-   │  tabagent.grid.parse_html_table
-   ▼
-Grid(cells, merged_regions, header_depth)   ← 唯一真相源，含校验
-   │  tabagent.serialize.render(fmt, grid)
-   ├── csv          fill-forward 展开 + 复合列名
-   ├── markdown     同展开规则，仅标记不同
-   ├── html         保留原生 rowspan/colspan
-   └── html+card    前置结构卡片(JSON) + 原生 HTML
-```
-
-**为什么必须这样设计**：四种格式若各写各的解析逻辑，格式对比就退化成
-"四份手写字符串的对比"，换一张表立刻失效，审稿人也无法复现。
-`Grid` 一次校验（越界 / 重叠 / anchor 一致性），四路渲染共用。
-
-### 6.2 目录
-
-```
-code/
-  pyproject.toml            # 包定义（pip install -e . 后可直接 import tabagent）
-  requirements.txt          # 业务依赖（torch/vllm 交给 vllm 决定）
-  src/tabagent/
-    grid.py                 # Grid 模型 + HTML 解析 + L1/L2/L3 分层判定
-    serialize.py            # 四种格式 + 结构卡片（全部由 Grid 渲染）
-    normalize.py            # 答案解析与判分（EM / 数值容差 / 多值 / parse-fail）
-  tests/
-    test_grid.py            # 解析、合并、往返、分层、非法输入
-    test_contracts.py       # 序列化公平性契约 + 判分契约
-  scripts/
-    setup_autodl.sh         # 一键搭建（环境/依赖/模型/数据/自检）
-    check_env.py            # 环境自检 + 24GB 显存预算估算
-    smoke_test.py           # 第 0 号实验；--dry-run 无需 GPU
-    validate_parse.py       # 在真实 WTQ 表格上验证解析鲁棒性（纯 CPU）
-    build_dataset.py        # 按 L1/L2/L3 分层抽样，生成 bench_v1.jsonl
-    run_experiment.py       # 主执行器：格式×层级配对评测；--fake 可无 GPU 自测
-  data/  results/  figures/ # 数据、结果、图（data/results 不入库）
-```
-
-### 6.3 质量门禁（改代码后必须全绿）
-
-```bash
-python -m unittest discover -s tests -t tests      # 31 项契约测试
-python scripts/smoke_test.py --dry-run             # 数据链路，无需 GPU
-python scripts/validate_parse.py --limit 200       # 真实表格解析验证（需 WTQ 数据）
-```
-
-两组测试是**实验有效性的前提**，不是锦上添花：
-
-| 测试组 | 守住什么 |
-|---|---|
-| `test_no_format_drops_cell_text` | 任何格式都不得丢失单元格文本，否则"格式对比"变成"信息量对比" |
-| `test_row_and_column_counts_agree` | CSV / Markdown / HTML 的行列数必须与 Grid 一致 |
-| `test_html_roundtrip_is_grid` | HTML 解析 → 渲染 → 再解析，必须回到同一 Grid |
-| `test_cost_ordering` | CSV < Markdown < HTML 的字符成本次序（结构显式度的代价） |
-| `test_card_fields` | 结构卡片的列数、合并区数、列类型推断正确 |
-| 判分契约 | 数值容差、括号负数、多值集合、空答案为 parse-fail 而非答错 |
-
-> 已修的两类真实缺陷：① lxml 的 `HTMLParser` 默认按 latin-1 解码，
-> 不显式声明 `encoding="utf-8"` 时中文全变乱码、往返解析失败；
-> ② 复合列名用 `|` 做分隔符会破坏 Markdown 表格结构，已改为 `_`。
-
-### 6.5 解析鲁棒性验证（真实数据，最容易被忽略的一步）
-
-合成表测不出真实维基表格的脏结构。`validate_parse.py` 用 WTQ 官方 TSV 当金标准，
-逐格比对，把问题分成四类：
-
-| 判定 | 含义 | 该怎么做 |
+| 格式 | 原评分 | 保守评分 |
 |---|---|---|
-| `ok` | 行列与单元格都对得上 | — |
-| `shape_mismatch` | 行列数与 TSV 不一致 | 多半是嵌套 `<table>` 取错或 colspan 越界 |
-| `cell_mismatch` | 行列对但文本冲突率 > 2% | 查是否取到说明文字/脚注 |
-| `parse_error` | 直接抛异常 | 最高优先级，样例必须进 `tests/` 做回归 |
+| CSV | 51.33% | 47.78% |
+| Markdown | 51.33% | 48.89% |
+| HTML | 54.89% | 51.78% |
+| HTML+结构卡片 | 55.11% | 52.44% |
 
-> 合并单元格的"约定差异"（TSV 只写首行、我们 fill-forward）**不算冲突**：
-> 只统计"双方都非空且不相等"的格子。
+重点案例：`L2-0015`（"至少 50 万"该用 `ge` 而非 `gt`）、`L3-0020`（`1st*` 脚注星号）、`L1-0014`（"有 helipads"该用 `gt 0` 而非 `ge 0`）。
 
-已知并已修复的真实缺陷：行不齐（某行少几个 `<td>`）原本会让整张表抛
-`ValueError`，现改为补空串（见 `tests/test_grid.py::TestRaggedRows`）。
+## 第 3 周：单步工具调用实验（`week3/`）
 
-### 6.6 分层抽样（解析验证之后立刻做）
+自包含实验包，不依赖 `week1/`，不需要安装本仓库、不需要重新下载 WTQ。
 
-```bash
-python scripts/build_dataset.py --dry-run     # 只看每层可用题量
-python scripts/build_dataset.py              # 抽 150/层，写 data/processed/bench_v1.jsonl
-```
+- 题集：24 道 training 题、23 张表（`L2-0017` 与 `L2-0083` 共用一张表），每层 8 题 = 4 道定位（lookup）+ 4 道筛选（filter）。
+- 输入：每题分别以 HTML 与 Markdown 各跑一次（共 48 条）；两份提示只换表格，同一题的工具类型由固定指令给出（不给坐标、不给目标值）。
+- 输出与判分：模型输出 JSON 动作，程序执行查表/计数并判分——`json_ok` / `exec_ok` / `args_ok`（规范参数）/ `evidence_ok`（行集或坐标）/ `answer_ok`，另列 `right_answer_wrong_evidence`。
+- 指标口径：`summary.csv` 中 `task=all` 每行分母 24，`lookup`/`filter` 各 12；无效输出保留在分母、不重试；每题占 4.17pp，配对结果只作描述。
 
-实测可用量（WTQ 2108 表）：L1 = 1499 表 / L2 = 66 表 / L3 = 543 表。
-**L2 表数不足**，脚本会告警——多级表头样本需从 HiTab 补（其 98.1% 为层级表）。
-
-抽样用「层内轮转」而非纯随机：第 1 轮每表取 1 题、第 2 轮再取 1 题，
-避免被少数挂题多的大表主导。
-
-### 6.7 跑预实验
-
-**依赖版本必须成套**（torch 2.5.1 只能配 vLLM 0.8.x + transformers 4.51.x）：
+上机（AutoDL，详见 `week3/START_HERE.md`）：
 
 ```bash
-pip install "vllm==0.8.5" "transformers==4.51.3" \
-    -i https://pypi.tuna.tsinghua.edu.cn/simple
+cd /root/autodl-tmp && source /root/miniconda3/etc/profile.d/conda.sh && conda activate tabenv
+mkdir -p pilot_r1 && unzip -n WTQ_AutoDL_W3_W4.zip -d pilot_r1 && cd pilot_r1/wtq_steps
+python run.py check          # PASS | W3: 48 and W4: 48 reference replays. NO MODEL RESULTS.
+python test_runner.py        # Ran 8 tests ... OK
+python run.py w3 --model /root/autodl-tmp/models/Qwen2.5-7B-Instruct --out w3_r1
 ```
 
-transformers 5.x 要求 torch>=2.6，与 torch 2.5.1 冲突（会静默禁用 PyTorch）。
-若 vLLM 安装失败，可先跑 `--hf`（transformers 直推，慢约 10 倍）不阻塞实验。
+**当前状态**：阶段 A 自检已完成（见 `week3/阶段A_自检报告.md`）——数据自洽（24/23/48/三层各 8、参考动作 24/24 复算一致）、模型输入无答案泄露、与第 1 周环境兼容、`run.py check` 与 8 项单测在本机 CPU 通过；**尚无真实 GPU 结果**，待上机后回传 `w3_r1.zip`。
+
+## 第 4 周预案（未运行）
+
+`python run.py w4 --model ... --out w4_r1`：12 道题（每层 2 定位 + 2 筛选，题集已提前固定）× 2 表示 × 2 方法（direct / agent） = 48 个题级运行；智能体组最多 3 次工具尝试 + 1 次最终回答。**只有第 3 周结果看过之后才执行。**
+
+---
+
+## 环境基线（AutoDL）
 
 ```bash
-# 1) 抽样（450 题：150/层）
-python scripts/build_dataset.py --n-per-level 150 --max-per-table 3
-
-# 2) 无 GPU 自检全链路（假模型，验证抽象层/判分/统计）
-python scripts/run_experiment.py --fake --limit 12
-
-# 3) 真实推理（切有卡模式；默认 32K 上下文）
-python scripts/run_experiment.py \
-    --formats csv,markdown,html,html+card \
-    --max-model-len 32768 --out results/r1
-
-# vLLM 不可用时的兜底（同样产出一样的结果文件）
-python scripts/run_experiment.py --hf \
-    --formats csv,markdown,html,html+card --out results/r1
+source /root/miniconda3/etc/profile.d/conda.sh && conda activate tabenv
+python -c "import torch, vllm, transformers; print(torch.__version__, vllm.__version__, transformers.__version__)"
+# 期望：2.6.0+cu124 0.8.5 4.51.3
 ```
 
-产出 `results/r1/predictions.jsonl`（逐条，含判分状态）与
-`metrics.json`（按格式、按格式×层级、McNemar 配对检验）。
+模型权重：`/root/autodl-tmp/models/Qwen2.5-7B-Instruct`；WTQ 数据：`/root/autodl-tmp/data/WikiTableQuestions`。
 
-**配对设计**：同一 `item_id` 在每种格式下各跑一次，因此可直接做 McNemar。
+## 数据来源与许可
 
-### 6.8 长度过滤与配对保护
+- 表格与问答来自 **WikiTableQuestions**（Pasupat & Liang, 2015）：<https://github.com/ppasupat/WikiTableQuestions>，数据及其改编部分采用 **CC BY-SA 4.0**（<https://creativecommons.org/licenses/by-sa/4.0/>）。
+- `week3/data/` 与 `week2/` 是在 WTQ 之上的表示转换、训练子集选取与参考动作标注，未改动原始数据集。
+- WTQ 原始表格（2108 张，约 100MB）与模型权重不随本仓库分发，请按 `week1/README.md` 自行下载。
 
-WTQ 最大表 754 行 × 25 列，HTML/结构卡片序列化后可能超过上下文。
-处理原则：
+## 关于目录调整与校验
 
-* **题级过滤**：只要任一格式超限，整题从所有格式剔除——否则会出现
-  "CSV 有 450 题、html+card 只有 380 题"的不可比情况，配对检验失效；
-* **超限率写进结果**：`metrics.json` 的 `length_filter` 记录按层剔除数与
-  "因哪个格式超限"，明细落 `dropped_overlength.jsonl`；
-* **这是结论不是事故**：大表用 HTML 装不进上下文，本身就是"结构显式度的
-  token 成本"维度的实证。
-
-### 6.4 编码约定
-
-- 一切对表格的读写都走 `Grid`，禁止在实验脚本里手工拼表格字符串；
-- 判分只用 `tabagent.normalize.check()`，禁止各自实现；
-- 序列化器的改动必须先加测试再改实现。
-
-## 七、下一步
-
-按周计划，环境通了之后依次做：
-
-1. `src/parse/` 结构重建（HiTab `merged_regions` → `rowspan/colspan`）
-2. `src/serialize/` 四种格式 + 单测（3 张手造表验证 span 展开）
-3. 分层抽样 450 题（L1/L2/L3 各 150）+ 自动打标
-4. `src/infer/` 批量推理（断点续跑 + 缓存）
-5. 跑 R1 主实验（1,800 次）→ 出「结构复杂度 × 格式」热力图
+- 原仓库根目录的第 1 周代码已整体移入 `week1/`；`week1/` 内相对路径不变（`tests/`、`scripts/`、`src/` 仍相对该目录）。
+- `week3/` 为原实验包 `WTQ_AutoDL_W3_W4.zip` 的主体（代码、数据、提示、评分均**逐字节原样**）；仅 `START_HERE.md` 中一处 `week2/` 相对路径随目录布局改为 `../week2/`（该文件不在 manifest 校验范围内）。
+- `week2/` 为原包内 `wtq_steps/week2/` 的四份复核 CSV。
+- `week3/manifest.json` 仍对 `run.py`、`tools_table.py`、`data/grids.json`、`data/jobs.jsonl`、`data/references.jsonl` 做 sha256 校验；`.gitattributes` 对 `week3/**`、`week2/**` 关闭了换行归一化（`-text`），避免 CRLF→LF 导致 manifest 失配。
+- 实验包上机运行仍使用原始 `WTQ_AutoDL_W3_W4.zip`（`week3/` 与之一致，可直接替代）。

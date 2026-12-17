@@ -1,9 +1,3 @@
-﻿# ---- 数据与模型（体积大，不入库）----
-data/
-models/
-results/
-*.jsonl.tmp
-
 # ---- Python ----
 __pycache__/
 *.py[cod]
@@ -12,10 +6,20 @@ __pycache__/
 .venv*/
 env/
 .python-version
+.ipynb_checkpoints/
 
-# ---- 实验产物 ----
+# ---- 第 1 周：数据集、模型与实验产物（体积大 / 可再生成，不入库）----
+# 注意：week3/data/ 是第 3 周实验的输入文件，必须入库，所以这里只锚定 week1 目录。
+/week1/data/
+/week1/models/
+/week1/results/
+/week1/runs/
+/week1/wandb/
+
+# ---- 通用实验产物 ----
 *.log
 *.lock.json
+*.jsonl.tmp
 runs/
 wandb/
 
@@ -24,7 +28,6 @@ wandb/
 Thumbs.db
 .vscode/
 .idea/
-.ipynb_checkpoints/
 
 # ---- 钥匙类 ----
 .env

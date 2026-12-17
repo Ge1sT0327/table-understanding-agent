@@ -1,6 +1,14 @@
-﻿* text=auto eol=lf
+* text=auto eol=lf
 *.sh  text eol=lf
 *.py  text eol=lf
 *.md  text eol=lf
 *.txt text eol=lf
 *.png binary
+
+# ---- 第 2/3 周素材：保持字节原样（禁止换行归一化）----
+# 原因：week3/manifest.json 对 run.py、tools_table.py、data/* 做 sha256 校验。
+# 其中 data/jobs.jsonl 与 data/references.jsonl 原始为 CRLF；一旦被归一化成 LF，
+# run.py 的 validate() 会报 "Changed file: ..." 并中止实验。
+# 规则放在文件末尾，优先级高于上面的 * text=auto。
+week3/** -text
+week2/** -text
